@@ -55,6 +55,7 @@ state = {
     'lane_departure': False,
     'lane_change_left': False,
     'lane_change_right': False,
+    'speed_too_high': False,
 }
 
 # Raw input flags from keyboard events
@@ -558,6 +559,9 @@ def sim_loop():
 
         physics_tick()
 
+        # Auto-calculate Speed Too High warning (threshold: 120 km/h)
+        state['speed_too_high'] = state['speed'] > 120.0
+
         # CAN @ 50 Hz — high-priority signals
         # NOTE: can_send() internally handles demo_mode for USB CAN hardware;
         #       WiFi UDP to ADAS PC is ALWAYS sent regardless of demo_mode.
@@ -614,11 +618,12 @@ def sim_loop():
                 'can_demo_mode':   demo_mode,
                 'speed_locked':    state['speed_locked'],
                 'locked_speed':    round(state['locked_speed'], 1),
-                'fcw_active':       state['fcw_active'],
-                'lead_car_moving':  state['lead_car_moving'],
-                'lane_departure':   state['lane_departure'],
-                'lane_change_left': state['lane_change_left'],
+                'fcw_active':        state['fcw_active'],
+                'lead_car_moving':   state['lead_car_moving'],
+                'lane_departure':    state['lane_departure'],
+                'lane_change_left':  state['lane_change_left'],
                 'lane_change_right': state['lane_change_right'],
+                'speed_too_high':    state['speed_too_high'],
             })
 
         tick = (tick + 1) % 50
@@ -631,6 +636,24 @@ def sim_loop():
 def on_connect():
     log.info("Client connected")
     emit('state_update', {k: state[k] for k in state if k != 'emergency_brake'})
+
+@socketio.on('set_state')
+def on_set_state(data):
+    """Directly set specific state values from the AWS bridge.
+    Payload: { driver_door: bool, seatbelt: bool, left_blinker: bool, right_blinker: bool }
+    """
+    allowed = ('driver_door', 'seatbelt', 'left_blinker', 'right_blinker',
+               'music_playing', 'headlight', 'high_beam')
+    changed = False
+    for key, value in data.items():
+        if key in allowed and key in state:
+            state[key] = bool(value)
+            changed = True
+            log.info(f"set_state: {key} = {value}")
+    if changed:
+        socketio.emit('state_update', {k: state[k] for k in state if k != 'emergency_brake'})
+
+
 
 @socketio.on('set_speed_lock')
 def on_speed_lock(data):

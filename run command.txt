@@ -1,0 +1,26 @@
+1- PS C:\Users\admin\Downloads\CarSimulator_CAN_IOT-main\CarSimulator_CAN_IOT-main> 
+
+.\venv\Scripts\activate
+
+2- (venv) PS C:\Users\admin\Downloads\CarSimulator_CAN_IOT-main\CarSimulator_CAN_IOT-main> 
+
+pip install -r requirements.txt
+
+3- (venv) PS C:\Users\admin\Downloads\CarSimulator_CAN_IOT-main\CarSimulator_CAN_IOT-main>
+
+ python simulator.py
+
+Next terminal 
+
+For Logs - 
+
+node simulator/simulator.js SIM001
+
+
+AWS cloud commands :
+publish - cloud to simulator data 
+vehicle/SIM001/command
+
+Subscribe - simulator to cloud 
+vehicle/SIM001/telemetry
+

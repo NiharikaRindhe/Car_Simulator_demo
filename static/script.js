@@ -626,6 +626,22 @@ socket.on('state_update', data => {
   if (data.speed_locked !== undefined) {
     syncSpeedLock(data.speed_locked, data.locked_speed ?? 0);
   }
+  // ── Door sync from server (cloud commands) ──
+  if (data.driver_door !== undefined) {
+    state.doorOpen = data.driver_door;
+    const ctrl = $('door-control');
+    const val  = $('door-val');
+    if (ctrl) ctrl.classList.toggle('open', state.doorOpen);
+    if (val)  val.textContent = state.doorOpen ? 'OPEN' : 'LOCKED';
+  }
+  // ── Seatbelt sync from server (cloud commands) ──
+  if (data.seatbelt !== undefined) {
+    state.seatbeltOn = data.seatbelt;
+    const ctrl = $('belt-control');
+    const val  = $('belt-val');
+    if (ctrl) ctrl.classList.toggle('off', !state.seatbeltOn);
+    if (val)  val.textContent = state.seatbeltOn ? 'ON' : 'OFF';
+  }
 });
 
 // Dedicated speed-lock broadcast (fired by set_speed_lock handler)

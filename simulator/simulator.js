@@ -86,78 +86,80 @@ device.on('connect', () => {
         clearInterval(publishInterval);
     }
 
-    // Function to capture state and publish to AWS
-    function publishTelemetry() {
-        let payload;
-        if (latestState && flaskConnected) {
-            payload = {
-                read_only: {
-                    speed: latestState.speed || 0,
-                    rpm: latestState.rpm || 0,
-                    steering_angle: latestState.steering || 0,
-                    indicators: {
-                        left: latestState.left_blinker || false,
-                        right: latestState.right_blinker || false
-                    },
-                    blind_spot: {
-                        left: latestState.left_bsm || false,
-                        right: latestState.right_bsm || false
-                    },
-                    adas: {
-                        'BRAKE! Risk of Collision':                 latestState.fcw_active || false,
-                        'Lane Departure Detected':                  latestState.lane_departure || false,
-                        'BSM: Vehicle on Left':                     latestState.left_bsm || false,
-                        'BSM: Vehicle on Right':                    latestState.right_bsm || false,
-                        'Lead Car Moving':                          latestState.lead_car_moving || false,
-                        'Steer Left to Start Lane Change Once Safe': latestState.lane_change_left || false,
-                        'Steer Right to Start Lane Change Once Safe': latestState.lane_change_right || false
-                    }
-                },
-                common_bidirectional: {
-                    seatbelt: latestState.seatbelt || false,
-                    door_locked: !latestState.driver_door,
-                    gear: ['P', 'R', 'N', 'D'][latestState.gear] || 'P',
-                    music: {
-                        playing: latestState.music_playing || false,
-                        track: "Synthwave Drive"
-                    }
-                }
-            };
-        } else {
-            payload = {
-                read_only: {
-                    speed: parseFloat((80.2 + (Math.random() - 0.5) * 2).toFixed(1)),
-                    rpm: Math.round(2456 + (Math.random() - 0.5) * 50),
-                    steering_angle: 0.0,
-                    indicators: { left: false, right: false },
-                    blind_spot: { left: false, right: false },
-                    adas: {
-                        'BRAKE! Risk of Collision': false,
-                        'Lane Departure Detected': false,
-                        'BSM: Vehicle on Left': false,
-                        'BSM: Vehicle on Right': false,
-                        'Lead Car Moving': false,
-                        'Steer Left to Start Lane Change Once Safe': false,
-                        'Steer Right to Start Lane Change Once Safe': false
-                    }
-                },
-                common_bidirectional: {
-                    seatbelt: true,
-                    door_locked: true,
-                    gear: 'D',
-                    music: { playing: false, track: "Mock Track" }
-                }
-            };
-        }
-
-        const src = flaskConnected ? '🟢 LIVE' : '🟡 MOCK';
-        console.log(`${src} → [${topic}]: Speed ${payload.read_only.speed}km/h | Gear ${payload.common_bidirectional.gear}`);
-
-        device.publish(topic, JSON.stringify(payload), { qos: 1 });
-    }
-
     publishInterval = setInterval(publishTelemetry, 1000);
 });
+
+// ─── publishTelemetry — module-level so message handler can call it ───────────
+function publishTelemetry() {
+    let payload;
+    if (latestState && flaskConnected) {
+        payload = {
+            read_only: {
+                speed: latestState.speed || 0,
+                rpm: latestState.rpm || 0,
+                steering_angle: latestState.steering || 0,
+                indicators: {
+                    left: latestState.left_blinker || false,
+                    right: latestState.right_blinker || false
+                },
+                blind_spot: {
+                    left: latestState.left_bsm || false,
+                    right: latestState.right_bsm || false
+                },
+                adas: {
+                    'BRAKE! Risk of Collision':                  latestState.fcw_active || false,
+                    'Lane Departure Detected':                   latestState.lane_departure || false,
+                    'BSM: Vehicle on Left':                      latestState.left_bsm || false,
+                    'BSM: Vehicle on Right':                     latestState.right_bsm || false,
+                    'Lead Car Moving':                           latestState.lead_car_moving || false,
+                    'Steer Left to Start Lane Change Once Safe': latestState.lane_change_left || false,
+                    'Steer Right to Start Lane Change Once Safe':latestState.lane_change_right || false,
+                    'Speed Too High':                            latestState.speed_too_high || false
+                }
+            },
+            common_bidirectional: {
+                seatbelt: latestState.seatbelt || false,
+                door_locked: !latestState.driver_door,
+                gear: ['P', 'R', 'N', 'D'][latestState.gear] || 'P',
+                music: {
+                    playing: latestState.music_playing || false,
+                    track: "Synthwave Drive"
+                }
+            }
+        };
+    } else {
+        payload = {
+            read_only: {
+                speed: parseFloat((80.2 + (Math.random() - 0.5) * 2).toFixed(1)),
+                rpm: Math.round(2456 + (Math.random() - 0.5) * 50),
+                steering_angle: 0.0,
+                indicators: { left: false, right: false },
+                blind_spot: { left: false, right: false },
+                adas: {
+                    'BRAKE! Risk of Collision': false,
+                    'Lane Departure Detected': false,
+                    'BSM: Vehicle on Left': false,
+                    'BSM: Vehicle on Right': false,
+                    'Lead Car Moving': false,
+                    'Steer Left to Start Lane Change Once Safe': false,
+                    'Steer Right to Start Lane Change Once Safe': false,
+                    'Speed Too High': false
+                }
+            },
+            common_bidirectional: {
+                seatbelt: true,
+                door_locked: true,
+                gear: 'D',
+                music: { playing: false, track: "Mock Track" }
+            }
+        };
+    }
+
+    const src = flaskConnected ? '🟢 LIVE' : '🟡 MOCK';
+    console.log(`${src} → [${topic}]: Speed ${payload.read_only.speed}km/h | Gear ${payload.common_bidirectional.gear}`);
+
+    device.publish(topic, JSON.stringify(payload), { qos: 1 });
+}
 
 device.on('message', (incomingTopic, payload) => {
     let data;
@@ -183,18 +185,50 @@ device.on('message', (incomingTopic, payload) => {
         if (action === 'set_music') {
             socket.emit('key_event', { key: 'm', action: 'set_music', playing: !!data.playing });
             logMsg = `Music -> ${data.playing ? 'PLAY' : 'PAUSE'}`;
+
         } else if (action === 'set_door') {
-            // Simulator uses a toggle, but we track intended state for the log
-            socket.emit('key_event', { key: '1', action: 'toggle' }); 
-            logMsg = `Door -> Toggle (Target: ${data.locked ? 'LOCKED' : 'UNLOCKED'})`;
+            socket.emit('set_state', { driver_door: !data.locked });
+            logMsg = `Door -> ${data.locked ? 'LOCKED' : 'UNLOCKED'}`;
+        } else if (action === 'toggle_door') {
+            const currentDoor = latestState ? !!latestState.driver_door : false;
+            const newDoor = !currentDoor;
+            console.log(`   🚪 Door: current=${currentDoor} → new=${newDoor}`);
+            socket.emit('set_state', { driver_door: newDoor });
+            logMsg = `Door -> Toggle (now ${newDoor ? 'OPEN' : 'LOCKED'})`;
+
         } else if (action === 'set_seatbelt') {
-            socket.emit('key_event', { key: '2', action: 'toggle' });
-            logMsg = `Seatbelt -> Toggle (Target: ${data.fastened ? 'FASTENED' : 'UNFASTENED'})`;
+            socket.emit('set_state', { seatbelt: !!data.fastened });
+            logMsg = `Seatbelt -> ${data.fastened ? 'FASTENED' : 'UNFASTENED'}`;
+        } else if (action === 'toggle_seatbelt') {
+            const currentBelt = latestState ? !!latestState.seatbelt : true;
+            const newBelt = !currentBelt;
+            console.log(`   🪑 Seatbelt: current=${currentBelt} → new=${newBelt}`);
+            socket.emit('set_state', { seatbelt: newBelt });
+            logMsg = `Seatbelt -> Toggle (now ${newBelt ? 'FASTENED' : 'UNFASTENED'})`;
+
         } else if (action === 'set_gear') {
             const gearKeys = { 'P': 'p', 'R': 'r', 'N': 'n', 'D': 'g' };
             const gearKey = gearKeys[data.gear] || 'g';
             socket.emit('key_event', { key: gearKey, action: 'down' });
             logMsg = `Gear -> Shift to ${data.gear}`;
+
+        } else if (action === 'set_indicator') {
+            const isLeft  = data.side === 'left';
+            const isRight = data.side === 'right';
+            socket.emit('set_state', { left_blinker: isLeft, right_blinker: isRight });
+            logMsg = `Indicator -> ${data.side || 'off'}`;
+        } else if (action === 'toggle_indicator') {
+            const side = data.side || 'left';
+            if (side === 'left') {
+                const cur = latestState ? latestState.left_blinker : false;
+                socket.emit('set_state', { left_blinker: !cur, right_blinker: false });
+                logMsg = `Indicator Left -> Toggle (now ${!cur ? 'ON' : 'OFF'})`;
+            } else {
+                const cur = latestState ? latestState.right_blinker : false;
+                socket.emit('set_state', { left_blinker: false, right_blinker: !cur });
+                logMsg = `Indicator Right -> Toggle (now ${!cur ? 'ON' : 'OFF'})`;
+            }
+
         } else {
             console.log(`   ⚠️  Unknown action: ${action}`);
             return;
