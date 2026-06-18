@@ -16,27 +16,57 @@ const certDir = path.join(__dirname, 'certs');
     console.log(`  ${exists ? '✅' : '❌'} ${f} ${exists ? `(${fs.statSync(p).size}b)` : 'MISSING'}`);
 });
 
+// Load environment variables from .env file
+try {
+    const dotenvPath = path.join(__dirname, '.env');
+    if (fs.existsSync(dotenvPath)) {
+        const envContent = fs.readFileSync(dotenvPath, 'utf8');
+        const lines = envContent.split(/\r?\n/);
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed && !trimmed.startsWith('#')) {
+                const parts = trimmed.split('=');
+                if (parts.length >= 2) {
+                    const key = parts[0].trim();
+                    const value = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
+                    process.env[key] = value;
+                }
+            }
+        }
+    }
+} catch (e) {
+    console.warn("⚠️ Could not read .env file:", e.message);
+}
+
 const clientId = 'deep-diag-' + Date.now();
-const host = 'a3eityxuz5ohmm-ats.iot.us-east-1.amazonaws.com';
-const pubTopic = 'vehicle/DIAG/telemetry';
-const subTopic = 'vehicle/DIAG/echo';
+const host = process.env.AWS_IOT_ENDPOINT || 'a15sv3q34f6g1x-ats.iot.ap-south-1.amazonaws.com';
+const awsRegion = process.env.AWS_REGION || 'ap-south-1';
+const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
+const secretKey = process.env.AWS_SECRET_ACCESS_KEY;
+
+const pubTopic = 'vehicle/SIM001/telemetry';
+const subTopic = 'vehicle/SIM001/command';
 
 console.log(`\nEndpoint:  ${host}`);
 console.log(`Client:    ${clientId}`);
 console.log(`Pub Topic: ${pubTopic}`);
 console.log(`Sub Topic: ${subTopic}\n`);
 
-const device = awsIot.device({
-    keyPath:   path.join(certDir, 'private.pem.key'),
-    certPath:  path.join(certDir, 'certificate.pem.crt'),
-    caPath:    path.join(certDir, 'AmazonRootCA1.pem'),
-    clientId:  clientId,
-    host:      host,
+let deviceOptions = {
+    host: host,
+    clientId: clientId,
     keepalive: 30,
-    protocol:  'mqtts',
     maximumReconnectTimeMs: 5000,
     baseReconnectTimeMs: 1000,
-});
+    protocol: 'mqtts',
+    keyPath: path.join(certDir, 'private.pem.key'),
+    certPath: path.join(certDir, 'certificate.pem.crt'),
+    caPath: path.join(certDir, 'AmazonRootCA1.pem')
+};
+
+console.log("🔒 AWS IoT: Connecting using X.509 Certificates (MQTTS)...");
+
+const device = awsIot.device(deviceOptions);
 
 let connected = false;
 let connectCount = 0;

@@ -53,7 +53,7 @@ aws iot describe-endpoint --endpoint-type iot:Data-ATS
 
 Update [simulator.js](simulator.js) line ~14:
 ```javascript
-host: 'a3eityxuz5ohmm-ats.iot.us-east-1.amazonaws.com'
+host: 'a15sv3q34f6g1x-ats.iot.ap-south-1.amazonaws.com'
 ```
 
 ## Step 5: Run It!

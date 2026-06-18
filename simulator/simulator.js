@@ -5,26 +5,60 @@ const path = require('path');
 console.log("Starting AWS IoT MQTT Publisher with Flask integration...\n");
 
 // ─── AWS IoT Configuration ───────────────────────────────────────────────────
-const device = awsIot.device({
-    keyPath: path.join(__dirname, 'certs', 'private.pem.key'),
-    certPath: path.join(__dirname, 'certs', 'certificate.pem.crt'),
-    caPath: path.join(__dirname, 'certs', 'AmazonRootCA1.pem'),
+// Load all environment variables from .env file
+try {
+    const fs = require('fs');
+    const dotenvPath = path.join(__dirname, '.env');
+    if (fs.existsSync(dotenvPath)) {
+        const envContent = fs.readFileSync(dotenvPath, 'utf8');
+        const lines = envContent.split(/\r?\n/);
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed && !trimmed.startsWith('#')) {
+                const parts = trimmed.split('=');
+                if (parts.length >= 2) {
+                    const key = parts[0].trim();
+                    const value = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
+                    process.env[key] = value;
+                }
+            }
+        }
+    }
+} catch (e) {
+    console.warn("⚠️ Could not read .env file:", e.message);
+}
+
+const awsHost = process.env.AWS_IOT_ENDPOINT || 'a15sv3q34f6g1x-ats.iot.ap-south-1.amazonaws.com';
+const awsRegion = process.env.AWS_REGION || 'ap-south-1';
+const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
+const secretKey = process.env.AWS_SECRET_ACCESS_KEY;
+
+let deviceOptions = {
+    host: awsHost,
     clientId: 'vehicle-simulator-' + Date.now(),   // unique client ID to avoid conflicts
-    host: 'a3eityxuz5ohmm-ats.iot.us-east-1.amazonaws.com',
     keepalive: 60,                                  // send PINGREQ every 60s
-    protocol: 'mqtts',                              // explicit TLS
     maximumReconnectTimeMs: 8000,
     baseReconnectTimeMs: 1000,
     minimumConnectionTimeMs: 5000,
-});
+    protocol: 'mqtts',
+    keyPath: path.join(__dirname, 'certs', 'private.pem.key'),
+    certPath: path.join(__dirname, 'certs', 'certificate.pem.crt'),
+    caPath: path.join(__dirname, 'certs', 'AmazonRootCA1.pem')
+};
+
+console.log("🔒 AWS IoT: Connecting using X.509 Certificates (MQTTS)...");
+
+const device = awsIot.device(deviceOptions);
 
 // ─── State ───────────────────────────────────────────────────────────────────
-const targetVin = process.argv[2] || 'JHM FC18SXRR000001';
+const targetVin = process.argv[2] || 'SIM001';
 const topic = `vehicle/${targetVin}/telemetry`;
 const cmdTopic = `vehicle/${targetVin}/command`;
 let awsConnected = false;
 let flaskConnected = false;
 let latestState = null;
+let previousState = null;
+let lastCloudCommandTime = 0;
 let publishInterval = null;
 
 // ─── Connect to Flask Simulator via SocketIO ─────────────────────────────────
@@ -46,6 +80,35 @@ socket.on('disconnect', () => {
 });
 
 socket.on('state_update', (data) => {
+    // If state changed LOCALLY (not triggered by a recent cloud command), publish back to the command topic
+    if (previousState && (Date.now() - lastCloudCommandTime > 800)) {
+        const publishLocalAction = (payload) => {
+            console.log(`\n📤 LOCAL ACTION: Publishing ${JSON.stringify(payload)} to topic: [${cmdTopic}]`);
+            device.publish(cmdTopic, JSON.stringify(payload), { qos: 1 });
+        };
+
+        if (data.music_playing !== previousState.music_playing) {
+            publishLocalAction({ action: "set_music", playing: !!data.music_playing });
+        }
+        if (data.driver_door !== previousState.driver_door) {
+            publishLocalAction({ action: "toggle_door" });
+        }
+        if (data.seatbelt !== previousState.seatbelt) {
+            publishLocalAction({ action: "toggle_seatbelt" });
+        }
+        if (data.left_blinker !== previousState.left_blinker) {
+            publishLocalAction({ action: "toggle_indicator", side: "left" });
+        }
+        if (data.right_blinker !== previousState.right_blinker) {
+            publishLocalAction({ action: "toggle_indicator", side: "right" });
+        }
+        if (data.gear !== previousState.gear) {
+            const gears = ['P', 'R', 'N', 'D'];
+            publishLocalAction({ action: "set_gear", gear: gears[data.gear] || 'P' });
+        }
+    }
+    
+    previousState = Object.assign({}, data);
     latestState = data;
 });
 
@@ -86,7 +149,7 @@ device.on('connect', () => {
         clearInterval(publishInterval);
     }
 
-    publishInterval = setInterval(publishTelemetry, 1000);
+    publishInterval = setInterval(publishTelemetry, 300);
 });
 
 // ─── publishTelemetry — module-level so message handler can call it ───────────
@@ -172,6 +235,7 @@ device.on('message', (incomingTopic, payload) => {
 
     // ── COMMAND from AWS Console → forward to Flask ──
     if (incomingTopic === cmdTopic) {
+        lastCloudCommandTime = Date.now(); // Prevent echoing this back to the command topic
         console.log(`\n📥 CLOUD COMMAND: ${JSON.stringify(data)}`);
 
         if (!flaskConnected) {
